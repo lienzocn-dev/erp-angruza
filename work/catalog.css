@@ -1,0 +1,15 @@
+.catalogEditor{width:min(980px,96vw);max-height:92vh;overflow:auto;border:0;border-radius:16px;padding:22px;color:#183047;overflow-wrap:anywhere}
+.catalogEditor::backdrop{background:#102b4077}
+.catalogEditor .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.catalogEditor button{margin:0;padding:7px 12px}
+.catalogEditor .picked{background:#115b59;color:white}
+.catalogEditor .field{display:grid;grid-template-columns:minmax(140px,1fr) minmax(0,2fr) auto;gap:12px;align-items:start;border-top:1px solid #e0e8ef;padding:14px 0}
+.catalogEditor :is(input,select,textarea){width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.catalogEditor textarea{min-height:180px}
+.catalogEditor small{display:block;color:#52657b;white-space:pre-wrap}
+.catalogEditor .locked{color:#8b4c10}
+.catalogEditor .review{padding:14px;background:#edf6f6;white-space:pre-wrap;max-height:46vh;overflow:auto}
+.catalogEditor .photo{display:inline-flex;flex-direction:column;gap:4px;width:116px;font-size:11px;vertical-align:top;margin:5px;padding:5px;border:1px solid #dae3ec;border-radius:8px}
+.catalogEditor .photo img{width:100%;height:80px;object-fit:contain}
+.catalogEditor .photo button{padding:3px 6px;font-size:12px}
+@media(max-width:720px){.catalogEditor .field{display:block}.catalogEditor .field>*{margin:6px 0}}

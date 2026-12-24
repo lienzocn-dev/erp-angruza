@@ -1,0 +1,18 @@
+            if indexed:
+                reason=managed or ('Full 仓规格由平台管理' if full else '请在全球刊登中管理规格组合' if local else '此商品使用系列模式，不支持旧版规格数组' if item.get('family_name') else '')
+                if len(indexed)>1:
+                    for vid,x in indexed.items():
+                        combo=' / '.join(name(y) for y in x.get('attribute_combinations') or [])
+                        add(vid+'-remove','移除规格 '+vid+' · '+combo,'保留',lambda v,i=vid:dict(variations=[dict(id=y['id']) for j,y in indexed.items() if j!=i]),reason,options=[['remove','删除此规格']],hint='删除后该规格将下架，不可撤销。其他规格编号会完整保留。')
+                keys=list(lookup(variants[0].get('attribute_combinations')))
+                def create(v):
+                    try:obj=json.loads(v)
+                    except ValueError:raise Problem('规格内容不完整')
+                    require(isinstance(obj,dict) and all(isinstance(t,str) for t in obj.values()))
+                    pairs=[dict(id=k,value_name=short(obj.get('a_'+k,''))) for k in keys]
+                    ids=parse_list(obj.get('images',''))
+                    require(set(ids)<=validpics,'请从已有商品图片中选择')
+                    new=dict(available_quantity=qty(obj.get('qty','')),price=price(obj.get('price','')),picture_ids=ids,attribute_combinations=pairs)
+                    if obj.get('sku'):new['attributes']=[dict(id='SELLER_SKU',value_name=short(obj['sku']))]
+                    return dict(variations=[dict(id=x['id']) for x in variants]+[new])
+                add('add_variant','新增规格','',create,reason or ('找不到原规格组合字段' if not keys else ''),'variant',keys=keys,images=[dict(id=x['id'],src=x.get('secure_url')) for x in pictures])

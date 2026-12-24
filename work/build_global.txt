@@ -1,0 +1,73 @@
+from pathlib import Path
+ops=Path('operations.py')
+src=ops.read_text()
+anchor="    if op=='metrics' and site=='CBT':"
+assert src.count(anchor)==1
+ops.write_text(src.replace(anchor,"""    if site=='CBT' and (op!='metrics' or p.get('input')):
+        from .crossborder import query
+        return query(get,uid,op,p.get('input',''),params,grid)
+"""+anchor))
+file=Path('workspace.html')
+html=file.read_text()
+def replace(old,new):
+    global html
+    assert html.count(old)==1,old
+    html=html.replace(old,new)
+replace("const prompts={","const localPrompts={")
+replace("function switchTo(key,selectedId){","""let prompts=localPrompts
+function switchTo(key,selectedId){
+ const globalShop=$('shop').selectedOptions[0]?.dataset.site==='CBT'
+ prompts=globalShop?{...localPrompts,billing:'订单号',ads:'站点-广告主编号，留空查列表',metrics:'CBT 刊登号，留空查店铺信誉'}:localPrompts
+ $('sectionTitle').textContent=$('shop').value==='*'?'全部店铺待办':actions[key]
+""")
+replace("$('query').type=op==='billing'?'month':'text'","$('query').type=op==='billing'&&!globalShop?'month':'text'")
+replace(next(line for line in html.splitlines() if '此查询暂仅支持本土店' in line),'')
+replace("function actionsFor(row,d,tr){","""function actionsFor(row,d,tr){
+ if($('shop').selectedOptions[0].dataset.site==='CBT'){
+  const item=op==='items', account=op==='ads'&&d.head[0]==='查询编号'
+  if(item||account){
+   const cell=el('td','')
+   const button=el('button',item?'查看访问量':'查看活动')
+   button.onclick=()=>{
+    if(item){
+     op='metrics'
+     plans()
+     $('sectionTitle').textContent=actions[op]
+     for(const node of document.querySelectorAll('nav button'))node.classList.toggle('on',node.dataset.key===op)
+     $('query').hidden=false
+     $('query').placeholder=prompts.metrics
+     $('reload').textContent='查询'
+    }
+    offset=0
+    $('query').value=row[0]
+    load()
+   }
+   cell.append(button)
+   tr.append(cell)
+  }
+  return
+ }
+""")
+replace('h.append(el("th","操作 · 模拟"))','h.append(el("th",$("shop").selectedOptions[0].dataset.site==="CBT"?"查询":"操作 · 模拟"))')
+replace('<h1>美客多工作台</h1>','<h1 id="sectionTitle">美客多工作台</h1>')
+replace('<strong>ANGRUZA</strong>','<strong>ANGRUZA　/　美客多运营</strong>')
+replace('</style>',"""header{background:#183351;border-bottom:4px solid #f1bd39}
+header select{background:white}header a:hover{text-decoration:underline}
+#query{min-width:min(320px,100%)}#grid{overflow:auto}
+#grid tr:hover td{background:#f1f8ff}
+#grid th{color:#41546b;background:#eef3f9}
+#grid td{font-variant-numeric:tabular-nums}
+button.on,#reload,#check{background:#145cbd}
+@media(min-width:980px){
+ main{margin:26px auto;display:grid;grid-template-columns:186px minmax(0,1fr);column-gap:24px}
+ main>*{grid-column:2;min-width:0}
+ main>nav{grid-column:1;grid-row:1/24;align-self:start;position:sticky;top:20px;display:grid;gap:4px;padding:12px;background:white;border:1px solid #dfe7f0;border-radius:14px;margin:0}
+ nav button{text-align:left;padding:11px 16px}
+ nav button.on{color:#124d9c;background:#e7f1ff;font-weight:650}
+ main:has(nav[hidden]){display:block}
+ main>.tools{margin-top:16px}
+}
+@media(max-width:979px){nav{flex-wrap:nowrap;overflow:auto}nav button{white-space:nowrap}}
+</style>""")
+file.write_text(html)
+PY

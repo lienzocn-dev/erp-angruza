@@ -1,0 +1,55 @@
+--- a/ml_suite/safety.py
++++ b/ml_suite/safety.py
+@@ -1,5 +1,5 @@
+ """Single ERP process. Only reads can reach a network adapter."""
+-import hashlib,json,random,re,sqlite3,threading,time,urllib.error
++import hashlib,json,math,random,re,sqlite3,threading,time,urllib.error
+ from contextlib import contextmanager
+ from pathlib import Path
+ from .communication import Problem,require
+@@ -43,10 +43,12 @@
+                 if self.paused(uid):raise Problem('任务已暂停',503)
+                 with self.lock:
+                     now=self.clock()
+-                    for scope in (endpoint,key,(uid,'auth')):
+-                        if self.breaks.get(scope,0)>now:
++                    for scope in ((uid,'auth'),key,endpoint):
++                        until,status,message=self.breaks.get(scope,(0,None,None))
++                        if until>now:
+                             self.counts['blocked']+=1
+-                            raise Problem('接口冷却中，请稍后再试',429)
++                            remaining=math.ceil(until-now)
++                            raise Problem(f'{message} · {remaining} 秒后可重试',status)
+                     delay=max(self.next.get('*',0),self.next.get(uid,0))-now
+                     if delay<=0:
+                         self.next['*']=now+.2
+@@ -66,12 +68,17 @@
+                     if code==429:
+                         self.counts['limited']+=1
+                         wait=vars(e).get('wait') or (cause.headers.get('Retry-After') if cause and cause.headers else None)
+-                        self.breaks[endpoint]=max(self.breaks.get(endpoint,0),self.clock()+max(60,int(wait) if str(wait).isdigit() else 60))
+-                    if code in (401,403):self.breaks[(uid,'auth') if code==401 else key]=self.clock()+60
++                        until=self.clock()+max(60,int(wait) if str(wait).isdigit() else 60)
++                        previous=self.breaks.get(endpoint,(0,None,None))[0]
++                        self.breaks[endpoint]=(max(previous,until),429,'平台限流 · HTTP 429')
++                    if code in (401,403):
++                        scope=(uid,'auth') if code==401 else key
++                        message=str(e) if isinstance(e,Problem) else f'平台拒绝访问 · HTTP {code}'
++                        self.breaks[scope]=(self.clock()+60,424,message)
+                     if temporary:
+                         self.fail[key]=self.fail.get(key,0)+1
+                         if self.fail[key]>=3:
+-                            self.breaks[key]=self.clock()+90
++                            self.breaks[key]=(self.clock()+90,503,'平台接口暂时不可用')
+                             self.fail[key]=0
+                             raise
+                 if not temporary or attempt>=2:raise
+@@ -268,7 +275,7 @@
+         else:require(command=='report')
+         with reads.lock:
+             stats=dict(reads.counts)
+-            stats['cooling']=sum(v>reads.clock() for v in reads.breaks.values())
++            stats['cooling']=sum(until>reads.clock() for until,_,_ in reads.breaks.values())
+         submitted=[]
+         if len(ids)==1:
+             with box.tx() as db:submitted=[dict(db.execute('select id,state,reason from jobs where id=?',(ids[0],)).fetchone())]

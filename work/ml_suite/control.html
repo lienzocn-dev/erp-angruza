@@ -1,0 +1,108 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>安全与任务 · ANGRUZA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.55 system-ui;background:#f2f5f9;color:#17334a}header{padding:19px 5%;background:#102b40;color:white;display:flex;gap:26px}a{color:inherit;text-decoration:none}main{width:min(94%,1380px);margin:26px auto}section,.metric{border-radius:14px;padding:19px;background:white;margin-bottom:14px;border:1px solid #dfE7ef;overflow:auto}h1{margin:0;font-size:26px}h2{margin:0 0 12px;font-size:17px}#metrics{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}.metric b{font-size:26px;display:block}button,select{border-radius:8px;border:1px solid #cfdae3;color:#17435a;background:white;font:inherit;margin:3px;padding:7px 11px;cursor:pointer}button:hover,.on{background:#04776c;color:white}.danger{color:#b03625;background:#fff2f0;border-color:#f4cbc4}small,.metric,td{color:#536878}table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}td,th{white-space:nowrap;border-bottom:1px solid #e5ebef;padding:11px 7px}th{background:#f4f7fa}strong{color:#06766e}#msg{color:#a23518}summary{cursor:pointer}pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:380px}textarea{display:block;width:100%;padding:10px}
+</style>
+<header><b>ANGRUZA</b><a href="/ml/inbox">← 美客多工作台</a></header>
+<main><h1>安全与任务中心</h1><p>模拟写入 · 不提交平台　/　读取限速覆盖工作台与订单同步　/　每 5 秒更新</p>
+<div id="metrics"></div><section><h2>紧急控制</h2><div id="switches"></div><small>暂停只阻止新请求，已发出的请求可能仍会完成。恢复不会重发待核对任务。</small></section>
+<section><details><summary>批量价格模拟 · 最多 1,000 行</summary>
+<p>每行填写刊登号、币种、旧价、新价和可选保本价，使用英文逗号分隔。请从测试数据导入，价格按元填写。</p>
+<textarea id="batch" rows="4" placeholder="MLM10001,MXN,399,359,240"></textarea>
+<button id="submit">加入模拟队列</button></details></section>
+<p id="msg" role="alert"></p>
+<section><h2>任务队列</h2><p id="summary"></p><div id="batches"></div><div id="tasks"></div><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></section>
+<section><h2>操作记录 · 最近 100 条</h2><div id="events"></div></section></main>
+<script>
+async function readERP(res){
+ const code='HTTP '+res.status
+ if(res.redirected&&/\/login(?:[?#]|$)/.test(res.url))throw Error('登录已失效，请重新登录')
+ const body=await res.text()
+ try{
+  const value=JSON.parse(body)
+  if(value&&typeof value==='object'&&!Array.isArray(value))return value
+ }catch{}
+ const kind=/^\s*</.test(body)?'HTML 页面':'非预期内容'
+ const hint=({401:'请检查登录状态',403:'访问被拒绝，请检查登录和访问限制',429:'请求过多，请稍后再试',502:'网关异常',504:'网关超时',524:'等待服务器超时'})[res.status]||'请稍后重试'
+ throw Error(code+' · 收到'+kind+' · '+hint)
+}
+
+const $=id=>document.getElementById(id),node=(tag,t='')=>{let n=document.createElement(tag);n.textContent=t;return n}
+let shop='',busy=false,offset=0
+$('prev').onclick=()=>{if(!busy){offset=Math.max(0,offset-100);load()}}
+$('next').onclick=()=>{if(!busy){offset+=100;load()}}
+function button(text,action,cls=''){
+ const b=node('button',text);b.className=cls;b.onclick=()=>{if(!busy&&confirm(text+'？'))load(action)};return b
+}
+function table(dst,heads,rows){
+ let t=node('table'),r=node('tr')
+ for(let h of heads)r.append(node('th',h))
+ t.append(r)
+ for(let fields of rows){
+  let line=node('tr')
+  for(let x of fields){let c=node('td');if(x instanceof Node)c.append(x);else c.textContent=x??'—';line.append(c)}
+  t.append(line)
+ }
+ $(dst).replaceChildren(t)
+}
+function render(d){
+ $('metrics').replaceChildren()
+ for(let [label,val] of Object.entries({'累计读取':d.stats.requests,'提醒缓存命中':d.stats.cached,'平台限流':d.stats.limited,'冷却中':d.stats.cooling,'待审批':d.summary.待审批||0,'待核对':d.summary.待核对||0})){
+  let n=node('div',label);n.className='metric';n.append(node('b',val));$('metrics').append(n)
+ }
+ function toggle(key,name){
+  let on=!d.flags.includes(key)
+  return button((on?'暂停':'恢复')+name,{command:'flag',scope:key,on},on?'danger':'on')
+ }
+ const s=node('select');s.setAttribute('aria-label','店铺')
+ for(let [id,name] of Object.entries(d.shops))s.add(new Option(name+' · '+id,id))
+ if(d.shops[shop])s.value=shop
+ shop=s.value;s.onchange=()=>{shop=s.value;render(d)}
+ $('switches').replaceChildren(toggle('writes','模拟写入'),toggle('all','订单与工作台任务'),s)
+ if(shop)$('switches').append(toggle('shop:'+shop,'所选店铺'))
+ $('switches').append(node('p','当前暂停范围　'+(d.flags.join('、')||'无')))
+ $('summary').textContent=Object.entries(d.summary).map(([k,v])=>k+' '+v).join('　')||'暂无任务'
+ $('batches').replaceChildren()
+ for(let r of d.batches||[]){
+  let box=node('p',r.batch+' · '+(d.shops[r.shop]||r.shop)+' · '+r.n+' 条　')
+  box.append(toggle('batch:'+r.batch,'批次'),button('取消未执行',{command:'取消',batch:r.batch}))
+  if(r.pending)box.append(button('批准 '+r.pending+' 条模拟任务',{command:'批准',batch:r.batch},'on'))
+  $('batches').append(box)
+ }
+ $('prev').disabled=offset===0
+ $('next').disabled=offset+100>=Object.values(d.summary).reduce((a,b)=>a+b,0)
+ $('page').textContent='第 '+(1+offset/100)+' 页'
+ table('tasks',['编号 / 批次','店铺','类型','目标','变更','状态','原因','操作'],d.jobs.map(r=>{
+  let det=node('details'),ctrl=node('div')
+  const a=JSON.parse(r.before),b=JSON.parse(r.after)
+  const fmt=(k,v)=>['价格','成本','预算'].includes(k)?(v/100).toFixed(2)+' '+(a.币种||''):v
+  det.append(node('summary','核对数值'),node('pre',Object.keys(a).filter(k=>a[k]!==b[k]).map(k=>k==='摘要'?'草稿内容已变更':k+' '+fmt(k,a[k])+' → '+fmt(k,b[k])).join('\n')))
+  if(r.state==='待核对')ctrl.append(button('核实未生效后取消',{command:'resolve',job:r.id}))
+  if(r.state==='已核实'&&['商品','广告'].includes(r.kind))ctrl.append(button('模拟恢复原值',{command:'rollback',job:r.id}))
+  return [r.id+' / '+r.batch,d.shops[r.shop]||r.shop,r.kind,r.target,det,r.state,r.reason,ctrl]
+ }))
+ table('events',['时间','操作者','任务','事件'],d.events.map(r=>[new Date(r.stamp*1000).toLocaleString(),r.actor,r.job,r.event]))
+}
+async function load(p={command:'report'}){
+ if(busy)return
+ busy=true
+ try{
+  let res=await fetch('/api/ml/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...p,offset})})
+  let d=await readERP(res);if(!res.ok)throw Error(d.error)
+  render(d);if(p.command!=='report')$('msg').textContent='操作已处理 · 仅限模拟环境'
+ }catch(e){$('msg').textContent=e.message}finally{busy=false}
+}
+$('submit').onclick=()=>{
+ if(busy||!shop)return
+ try{
+  const cents=x=>{if(!/^\d+(\.\d{1,2})?$/.test(x))throw Error('价格格式错误');return Math.round(Number(x)*100)}
+  const rows=$('batch').value.trim().split('\n').map(line=>{
+   const [target,c,old,v,cost,...other]=line.split(',').map(x=>x.trim())
+   if(other.length)throw Error('请检查列数')
+   const before={价格:cents(old),币种:c};if(cost)before.成本=cents(cost)
+   return {target,kind:'商品',before,after:{...before,价格:cents(v)}}
+  })
+  if(confirm('店铺 '+shop+'，模拟修改 '+rows.length+' 行价格？'))load({command:'submit',shop,rows})
+ }catch(e){$('msg').textContent=e.message}
+}
+load();setInterval(()=>{if(!document.hidden&&!document.querySelector('details[open]')&&document.activeElement.tagName!=='SELECT')load()},5000)
+</script></html>
